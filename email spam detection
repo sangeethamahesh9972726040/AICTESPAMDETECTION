@@ -1,0 +1,137 @@
+# email_spam_detection.py
+
+import pandas as pd
+import string
+import re
+from sklearn.model_selection import train_test_split
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.naive_bayes import MultinomialNB
+from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
+
+# ---------------------------
+# 1. LOAD DATASET
+# ---------------------------
+# Change the file name if needed
+file_path = "spam.csv"
+
+try:
+    df = pd.read_csv(file_path, encoding="latin-1")
+except Exception as e:
+    print("Error loading dataset:", e)
+    exit()
+
+print("First 5 rows of dataset:")
+print(df.head())
+print("\nColumns in dataset:", df.columns.tolist())
+
+# ---------------------------
+# 2. SELECT REQUIRED COLUMNS
+# ---------------------------
+# Common Kaggle spam datasets usually have columns like v1 and v2
+# v1 = label, v2 = message
+if 'v1' in df.columns and 'v2' in df.columns:
+    df = df[['v1', 'v2']]
+    df.columns = ['label', 'text']
+elif 'label' in df.columns and 'text' in df.columns:
+    df = df[['label', 'text']]
+else:
+    print("\nDataset must contain either:")
+    print("1. columns: v1 and v2")
+    print("or")
+    print("2. columns: label and text")
+    exit()
+
+print("\nCleaned columns:")
+print(df.head())
+
+# ---------------------------
+# 3. CLEAN DATA
+# ---------------------------
+df.dropna(inplace=True)
+df.drop_duplicates(inplace=True)
+
+# Convert labels to numeric
+# ham = 0, spam = 1
+df['label'] = df['label'].map({'ham': 0, 'spam': 1})
+
+# Remove rows with invalid labels
+df = df.dropna()
+
+# ---------------------------
+# 4. TEXT PREPROCESSING
+# ---------------------------
+def clean_text(text):
+    text = str(text).lower()
+    text = re.sub(r"http\\S+|www\\S+|https\\S+", "", text)   # remove URLs
+    text = re.sub(r"\\d+", "", text)                        # remove numbers
+    text = text.translate(str.maketrans("", "", string.punctuation))  # remove punctuation
+    text = text.strip()
+    return text
+
+df['text'] = df['text'].apply(clean_text)
+
+print("\nDataset info after cleaning:")
+print(df.info())
+
+# ---------------------------
+# 5. SPLIT DATA
+# ---------------------------
+X = df['text']
+y = df['label']
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42
+)
+
+# ---------------------------
+# 6. CONVERT TEXT TO NUMBERS
+# ---------------------------
+vectorizer = TfidfVectorizer(stop_words='english')
+X_train_tfidf = vectorizer.fit_transform(X_train)
+X_test_tfidf = vectorizer.transform(X_test)
+
+# ---------------------------
+# 7. TRAIN MODEL
+# ---------------------------
+model = MultinomialNB()
+model.fit(X_train_tfidf, y_train)
+
+# ---------------------------
+# 8. TEST MODEL
+# ---------------------------
+y_pred = model.predict(X_test_tfidf)
+
+print("\nModel Accuracy:", accuracy_score(y_test, y_pred))
+print("\nClassification Report:\n")
+print(classification_report(y_test, y_pred))
+print("Confusion Matrix:\n")
+print(confusion_matrix(y_test, y_pred))
+
+# ---------------------------
+# 9. PREDICT NEW EMAILS
+# ---------------------------
+def predict_spam(message):
+    cleaned = clean_text(message)
+    vect = vectorizer.transform([cleaned])
+    prediction = model.predict(vect)[0]
+    return "Spam" if prediction == 1 else "Not Spam"
+
+print("\n--- Test with your own message ---")
+sample1 = "Congratulations! You have won a free iPhone. Click here now!"
+sample2 = "Hello Meghana, your internship meeting is scheduled for tomorrow."
+
+print(f"Message: {sample1}")
+print("Prediction:", predict_spam(sample1))
+
+print(f"\nMessage: {sample2}")
+print("Prediction:", predict_spam(sample2))
+
+# ---------------------------
+# 10. USER INPUT
+# ---------------------------
+while True:
+    user_msg = input("\nEnter an email message to check (or type 'exit' to stop): ")
+    if user_msg.lower() == 'exit':
+        print("Program ended.")
+        break
+    print("Prediction:", predict_spam(user_msg))
